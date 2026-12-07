@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Proof, Notification, AIAnalysis, Campaign } from '../types';
-import { Upload, CheckCircle2, XCircle, Clock, Trash2, Eye, X, Image as ImageIcon, FileText, AlertCircle, Loader2, BrainCircuit, ShieldCheck, ShieldAlert, ChevronDown, Info, Search, Sparkles, Video, Play, Film } from 'lucide-react';
+import { Upload, CheckCircle2, XCircle, Clock, Trash2, Eye, X, Image as ImageIcon, FileText, AlertCircle, Loader2, BrainCircuit, ShieldCheck, ShieldAlert, Info, Search, Sparkles, Video, Play, Film } from 'lucide-react';
 import { supabase } from '../supabase';
 import { validateProofWithAI } from '../services/geminiService';
 import { extractAndUploadFrames } from '../services/extractVideoFrames';
@@ -29,6 +29,9 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ proofs, setProofs, addNotific
   // Upload Form States
   const [campaignName, setCampaignName] = useState('');
   const [campaignId, setCampaignId] = useState('');
+  const [campaignSearchQuery, setCampaignSearchQuery] = useState('');
+  const [isCampaignListOpen, setIsCampaignListOpen] = useState(false);
+  const [activeCampaignIndex, setActiveCampaignIndex] = useState(-1);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -432,6 +435,8 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ proofs, setProofs, addNotific
       setIsUploadModalOpen(false);
       setCampaignName('');
       setCampaignId('');
+      setCampaignSearchQuery('');
+      setIsCampaignListOpen(false);
       setSelectedFile(null);
       setSelectedVideo(null);
       setUploadProgress(0);
@@ -495,6 +500,20 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ proofs, setProofs, addNotific
       case 'rejected': return { text: '0 FCFA', color: 'text-red-500', icon: XCircle };
       default: return { text: 'En attente', color: 'text-gray-400', icon: Clock };
     }
+  };
+
+  const filteredCampaigns = campaigns.filter((campaign) =>
+    `${campaign.title} ${campaign.category}`
+      .toLocaleLowerCase('fr')
+      .includes(campaignSearchQuery.trim().toLocaleLowerCase('fr')),
+  );
+
+  const selectCampaign = (campaign: Campaign) => {
+    setCampaignId(campaign.id);
+    setCampaignName(campaign.title);
+    setCampaignSearchQuery(campaign.title);
+    setIsCampaignListOpen(false);
+    setActiveCampaignIndex(-1);
   };
 
   return (
@@ -740,31 +759,83 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ proofs, setProofs, addNotific
 
               <div className="space-y-5">
                 {/* 1. Sélection Campagne */}
-                <label className="block">
+                <div className="block">
                   <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest ml-1 mb-2 block">1. Nom de la Campagne</span>
                   <div className="relative">
-                    <select
-                      value={campaignId}
+                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={18} />
+                    <input
+                      type="text"
+                      role="combobox"
+                      aria-label="Rechercher une campagne active"
+                      aria-autocomplete="list"
+                      aria-expanded={isCampaignListOpen}
+                      aria-controls="campaign-options"
+                      aria-activedescendant={activeCampaignIndex >= 0 ? `campaign-option-${activeCampaignIndex}` : undefined}
+                      autoComplete="off"
+                      placeholder="Rechercher une campagne active..."
+                      value={campaignSearchQuery}
+                      onFocus={(event) => {
+                        if (campaignId) event.currentTarget.select();
+                        setIsCampaignListOpen(true);
+                      }}
+                      onBlur={() => setIsCampaignListOpen(false)}
                       onChange={(e) => {
-                        const selected = campaigns.find(c => c.id === e.target.value);
-                        if (selected) {
-                          setCampaignId(selected.id);
-                          setCampaignName(selected.title);
+                        setCampaignSearchQuery(e.target.value);
+                        setCampaignId('');
+                        setCampaignName('');
+                        setActiveCampaignIndex(-1);
+                        setIsCampaignListOpen(true);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'ArrowDown' && filteredCampaigns.length > 0) {
+                          event.preventDefault();
+                          setIsCampaignListOpen(true);
+                          setActiveCampaignIndex((index) => Math.min(index + 1, filteredCampaigns.length - 1));
+                        } else if (event.key === 'ArrowUp' && filteredCampaigns.length > 0) {
+                          event.preventDefault();
+                          setActiveCampaignIndex((index) => Math.max(index - 1, 0));
+                        } else if (event.key === 'Enter' && isCampaignListOpen && filteredCampaigns[activeCampaignIndex]) {
+                          event.preventDefault();
+                          selectCampaign(filteredCampaigns[activeCampaignIndex]);
+                        } else if (event.key === 'Escape') {
+                          setIsCampaignListOpen(false);
                         }
                       }}
                       disabled={isUploading}
-                      className="w-full bg-gray-50 border border-gray-100 rounded-2xl p-4 pr-10 focus:ring-2 focus:ring-[#128686] outline-none font-bold transition-all focus:bg-white text-gray-900 appearance-none"
-                    >
-                      <option value="">Sélectionnez une campagne active...</option>
-                      {campaigns.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.title}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={20} />
+                      className="w-full bg-gray-50 border border-gray-100 rounded-2xl p-4 pl-12 focus:ring-2 focus:ring-[#128686] outline-none font-bold transition-all focus:bg-white text-gray-900"
+                    />
+                    {isCampaignListOpen && !isUploading && (
+                      <div
+                        id="campaign-options"
+                        role="listbox"
+                        className="absolute z-20 mt-2 w-full max-h-56 overflow-y-auto rounded-2xl border border-gray-100 bg-white p-2 shadow-xl"
+                      >
+                        {filteredCampaigns.length > 0 ? filteredCampaigns.map((campaign, index) => (
+                          <button
+                            id={`campaign-option-${index}`}
+                            key={campaign.id}
+                            type="button"
+                            role="option"
+                            aria-selected={campaign.id === campaignId}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => selectCampaign(campaign)}
+                            onMouseEnter={() => setActiveCampaignIndex(index)}
+                            className={`w-full rounded-xl px-4 py-3 text-left transition-colors ${
+                              index === activeCampaignIndex ? 'bg-[#E7F4F4]' : 'hover:bg-gray-50'
+                            }`}
+                          >
+                            <span className="block truncate text-sm font-bold text-gray-900">{campaign.title}</span>
+                            <span className="mt-1 block truncate text-xs text-gray-500">{campaign.category}</span>
+                          </button>
+                        )) : (
+                          <p className="px-4 py-3 text-sm text-gray-500">
+                            Aucune campagne ne correspond à votre recherche.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
-                </label>
+                </div>
 
                 {/* 2. Capture d'écran (Obligatoire) */}
                 <div className="space-y-2">
