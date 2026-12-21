@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { UserRole } from '../types';
-import { LayoutDashboard, Megaphone, CheckCircle2, Wallet, Users, LogOut, StickyNote, Bell, ShieldCheck, Settings, Crown, CreditCard, User, PlusCircle, Menu, X, Check, BarChart2, ChevronDown, ExternalLink } from 'lucide-react';
+import { LayoutDashboard, Megaphone, CheckCircle2, Wallet, Users, LogOut, StickyNote, Bell, ShieldCheck, Settings, Crown, CreditCard, User, PlusCircle, Menu, X, Check, BarChart2, ChevronDown, ExternalLink, Building2, FileText, FolderOpen, Sparkles, Briefcase, FileSearch } from 'lucide-react';
 import { supabase } from '../supabase';
 import { useUserData } from '../hooks/useUserData';
 import BottomNavigation from './BottomNavigation';
@@ -18,15 +18,52 @@ interface LayoutProps {
   onRoleSwitch: () => void;
 }
 
-const AMBASSADOR_NAV_ITEMS = [
-  { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
-  { id: 'marketplace', label: 'Campagnes', icon: Megaphone },
-  { id: 'create-campaign', label: 'Créer une campagne', icon: PlusCircle },
-  { id: 'my-campaigns', label: 'Mes Campagnes', icon: BarChart2 },
-  { id: 'tasks', label: 'Mes Preuves', icon: CheckCircle2 },
-  // { id: 'referrals', label: 'Parrainage & points', icon: Users },
-  { id: 'wallet', label: 'Portefeuille', icon: Wallet },
-  { id: 'profile', label: 'Mon Profil', icon: User },
+const MEMBER_NAV_GROUPS: NavGroup[] = [
+  {
+    id: 'diffuser',
+    label: 'DIFFUSEUR',
+    collapsible: false,
+    defaultOpen: true,
+    items: [
+      { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard, route: '/app/dashboard' },
+      { id: 'marketplace', label: 'Campagnes', icon: Megaphone, route: '/app/marketplace' },
+      { id: 'tasks', label: 'Mes Preuves', icon: CheckCircle2, route: '/app/tasks' },
+    ],
+  },
+  {
+    id: 'creator',
+    label: 'CRÉATEUR UGC',
+    collapsible: true,
+    defaultOpen: true,
+    items: [
+      { id: 'creator', label: 'Espace Créateur', icon: Sparkles, route: '/app/creator' },
+      { id: 'creator/briefs', label: 'Briefs ouverts', icon: FileSearch, route: '/app/creator/briefs' },
+      { id: 'creator/assignments', label: 'Mes Missions', icon: Briefcase, route: '/app/creator/assignments' },
+    ],
+  },
+  {
+    id: 'organization',
+    label: 'ORGANISATION',
+    collapsible: true,
+    defaultOpen: true,
+    items: [
+      { id: 'organization', label: 'Mon Organisation', icon: Building2, route: '/app/organization' },
+      { id: 'organization/briefs', label: 'Mes Briefs', icon: FileText, route: '/app/organization/briefs' },
+      { id: 'organization/assets', label: 'Bibliothèque', icon: FolderOpen, route: '/app/organization/assets' },
+      { id: 'create-campaign', label: 'Créer une campagne', icon: PlusCircle, route: '/app/create-campaign' },
+      { id: 'my-campaigns', label: 'Mes Campagnes', icon: BarChart2, route: '/app/my-campaigns' },
+    ],
+  },
+  {
+    id: 'account',
+    label: 'COMPTE',
+    collapsible: false,
+    defaultOpen: true,
+    items: [
+      { id: 'wallet', label: 'Portefeuille', icon: Wallet, route: '/app/wallet' },
+      { id: 'profile', label: 'Mon Profil', icon: User, route: '/profile' },
+    ],
+  },
 ];
 
 const COLLAPSED_STORAGE_KEY = 'sikaads_admin_nav_collapsed';
@@ -82,47 +119,31 @@ const Layout: React.FC<LayoutProps> = ({ children, role, currentTab, setTab, onR
   const getRoleLabel = () => {
     if (userData?.role === UserRole.ADMIN) return 'Directeur Plateforme';
     if (userData?.role === UserRole.MODERATOR) return 'Staff Opérationnel';
-    return 'Ambassadeur';
+    if (userData?.account_type === 'creator') return 'Créateur';
+    if (userData?.account_type === 'organization') return 'Organisation';
+    return 'Diffuseur';
   };
 
   const isStaff = role === UserRole.ADMIN || role === UserRole.MODERATOR;
   const adminNavGroups = isStaff ? getAdminNavigation(userData?.role as 'ADMIN' | 'MODERATOR' | null) : [];
+  const memberNavGroups = MEMBER_NAV_GROUPS
+    .filter((group) => group.id === userData?.account_type || group.id === 'account')
+    .map((group) => {
+      if (group.id !== 'account' || userData?.account_type === 'diffuser') return group;
+      return { ...group, items: group.items.filter((item) => item.id !== 'wallet') };
+    });
 
-  const isItemActive = (itemId: string) => currentTab === itemId;
+  const isItemActive = (itemId: string) => {
+    if (currentTab === itemId) return true;
+    if (itemId === 'organization/briefs' && currentTab.startsWith('organization/briefs/')) return true;
+    if (itemId === 'creator/assignments' && currentTab.startsWith('creator/assignments/')) return true;
+    if (itemId === 'marketplace' && currentTab.startsWith('campaign-share/')) return true;
+    return false;
+  };
 
   const isGroupActive = (group: NavGroup) => group.items.some(item => isItemActive(item.id));
 
   const getItemRoute = (item: NavItem) => item.route;
-
-  const renderNavItem = (item: NavItem | typeof AMBASSADOR_NAV_ITEMS[number], isAmbassador: boolean) => {
-    const isActive = isItemActive(item.id);
-    const to = 'route' in item ? (item as NavItem).route : (item.id === 'profile' ? '/profile' : `/app/${item.id}`);
-    return (
-      <Link
-        key={item.id}
-        to={to}
-        className={`
-          w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 group
-          ${isActive
-            ? 'bg-[#128686] text-white shadow-lg shadow-[#062127]/40'
-            : 'text-slate-400 hover:bg-white/5 hover:text-white'
-          }
-        `}
-      >
-        <item.icon
-          size={20}
-          className={`shrink-0 ${isActive ? 'text-white' : 'text-slate-500 group-hover:text-white'}`}
-          strokeWidth={isActive ? 2.5 : 2}
-        />
-        <span className={`text-sm tracking-wide ${isActive ? 'font-bold text-white' : 'font-medium'}`}>
-          {item.label}
-        </span>
-        {isActive && (
-          <div className="ml-auto w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-        )}
-      </Link>
-    );
-  };
 
   const renderGroupLabel = (group: NavGroup) => {
     const groupIsActive = isGroupActive(group);
@@ -158,8 +179,8 @@ const Layout: React.FC<LayoutProps> = ({ children, role, currentTab, setTab, onR
     );
   };
 
-  const renderAdminNav = (onNavigate?: () => void) => {
-    return adminNavGroups.map((group) => {
+  const renderNavGroups = (groups: NavGroup[], onNavigate?: () => void) => {
+    return groups.map((group) => {
       const isCollapsed = group.collapsible ? (collapsedGroups[group.id] ?? !group.defaultOpen) : false;
       return (
         <div key={group.id}>
@@ -202,38 +223,9 @@ const Layout: React.FC<LayoutProps> = ({ children, role, currentTab, setTab, onR
     });
   };
 
-  const renderAmbassadorNav = (onNavigate?: () => void) => {
-    return AMBASSADOR_NAV_ITEMS.map((item) => {
-      const isActive = currentTab === item.id;
-      const to = item.id === 'profile' ? '/profile' : `/app/${item.id}`;
-      return (
-        <Link
-          key={item.id}
-          to={to}
-          onClick={onNavigate}
-          className={`
-            w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all duration-200 group
-            ${isActive
-              ? 'bg-[#128686] text-white shadow-lg shadow-[#062127]/40'
-              : 'text-slate-400 hover:bg-white/5 hover:text-white'
-            }
-          `}
-        >
-          <item.icon
-            size={20}
-            className={`shrink-0 ${isActive ? 'text-white' : 'text-slate-500 group-hover:text-white'}`}
-            strokeWidth={isActive ? 2.5 : 2}
-          />
-          <span className={`text-sm tracking-wide ${isActive ? 'font-bold text-white' : 'font-medium'}`}>
-            {item.label}
-          </span>
-          {isActive && (
-            <div className="ml-auto w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-          )}
-        </Link>
-      );
-    });
-  };
+  const renderAdminNav = (onNavigate?: () => void) => renderNavGroups(adminNavGroups, onNavigate);
+
+  const renderAmbassadorNav = (onNavigate?: () => void) => renderNavGroups(memberNavGroups, onNavigate);
 
   const renderAmbassadorWhatsAppLink = (onNavigate?: () => void) => (
     <div className="p-4  border-t border-[#128686]/20">

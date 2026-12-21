@@ -104,6 +104,7 @@ serve(async (req: Request) => {
 
   const { status, transaction_ref, reference, transaction_reference, status_message, message, error } = body;
   const refToUse = (transaction_reference || transaction_ref || reference || (body as Record<string, unknown>).txn_ref || (body as Record<string, unknown>).ref) as string;
+  const internalRefFromCanonical = refToUse.replace(/^(?:GOMBOYAS|GOMBOMOOV)-/i, '');
   const statusToCheck = String(status || message || '').trim();
   const messageToCheck = String(status_message || message || error || '').trim();
 
@@ -114,6 +115,85 @@ serve(async (req: Request) => {
   }
 
   if (isGomboSuccess(statusToCheck, messageToCheck)) {
+    let { data: brief, error: briefLookupError } = await supabase
+      .from('briefs')
+      .select('id,status,payment_reference,internal_payment_reference')
+      .eq('payment_reference', refToUse)
+      .maybeSingle();
+    if (briefLookupError) {
+      console.error('Gombo webhook could not find brief by payment reference:', briefLookupError);
+      return new Response(JSON.stringify({ error: 'brief_lookup_failed' }), {
+        status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+      });
+    }
+
+    if (!brief) {
+      let { data: byInternalReference, error: internalLookupError } = await supabase
+        .from('briefs')
+        .select('id,status,payment_reference,internal_payment_reference')
+        .eq('internal_payment_reference', refToUse)
+        .maybeSingle();
+      if (internalLookupError) {
+        console.error('Gombo webhook could not find brief by internal reference:', internalLookupError);
+        return new Response(JSON.stringify({ error: 'brief_lookup_failed' }), {
+          status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+        });
+      }
+      if (!byInternalReference && internalRefFromCanonical !== refToUse) {
+        const fallback = await supabase
+          .from('briefs')
+          .select('id,status,payment_reference,internal_payment_reference')
+          .eq('internal_payment_reference', internalRefFromCanonical)
+          .maybeSingle();
+        byInternalReference = fallback.data;
+        internalLookupError = fallback.error;
+        if (internalLookupError) {
+          console.error('Gombo webhook could not find brief by normalized reference:', internalLookupError);
+          return new Response(JSON.stringify({ error: 'brief_lookup_failed' }), {
+            status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          });
+        }
+      }
+      brief = byInternalReference;
+    }
+
+    if (brief) {
+      if (brief.status === 'pending_payment') {
+        const paymentReference = brief.payment_reference || brief.internal_payment_reference;
+        if (!paymentReference) {
+          return new Response(JSON.stringify({ error: 'brief_payment_reference_missing' }), {
+            status: 409, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          });
+        }
+
+        const { error: fundingError } = await supabase.rpc('fund_brief', {
+          p_brief_id: brief.id,
+          p_payment_reference: paymentReference,
+        });
+        if (fundingError) {
+          const { data: updatedBrief } = await supabase
+            .from('briefs')
+            .select('status')
+            .eq('id', brief.id)
+            .single();
+          if (updatedBrief?.status === 'pending_payment') {
+            console.error('Gombo webhook could not fund brief:', fundingError);
+            return new Response(JSON.stringify({ error: 'brief_funding_failed' }), {
+              status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+            });
+          }
+        }
+      } else if (!['open', 'in_progress', 'completed'].includes(brief.status)) {
+        return new Response(JSON.stringify({ error: 'brief_not_payable' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+        });
+      }
+
+      return new Response(JSON.stringify({ success: true, briefId: brief.id }), {
+        status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+      });
+    }
+
     const { data: campaigns } = await supabase
       .from('campaigns').select('id').eq('paymentReference', refToUse).limit(1);
 
@@ -138,6 +218,66 @@ serve(async (req: Request) => {
   }
 
   if (isGomboFailure(statusToCheck, messageToCheck)) {
+    let { data: brief, error: briefLookupError } = await supabase
+      .from('briefs')
+      .select('id,status,internal_payment_reference')
+      .eq('payment_reference', refToUse)
+      .maybeSingle();
+    if (briefLookupError) {
+      console.error('Gombo webhook could not find failed brief payment:', briefLookupError);
+      return new Response(JSON.stringify({ error: 'brief_lookup_failed' }), {
+        status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+      });
+    }
+
+    if (!brief) {
+      let { data: byInternalReference, error: internalLookupError } = await supabase
+        .from('briefs')
+        .select('id,status,internal_payment_reference')
+        .eq('internal_payment_reference', refToUse)
+        .maybeSingle();
+      if (internalLookupError) {
+        console.error('Gombo webhook could not find failed brief by internal reference:', internalLookupError);
+        return new Response(JSON.stringify({ error: 'brief_lookup_failed' }), {
+          status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+        });
+      }
+      if (!byInternalReference && internalRefFromCanonical !== refToUse) {
+        const fallback = await supabase
+          .from('briefs')
+          .select('id,status,internal_payment_reference')
+          .eq('internal_payment_reference', internalRefFromCanonical)
+          .maybeSingle();
+        byInternalReference = fallback.data;
+        internalLookupError = fallback.error;
+        if (internalLookupError) {
+          console.error('Gombo webhook could not find failed brief by normalized reference:', internalLookupError);
+          return new Response(JSON.stringify({ error: 'brief_lookup_failed' }), {
+            status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          });
+        }
+      }
+      brief = byInternalReference;
+    }
+
+    if (brief && brief.status === 'pending_payment') {
+      const { error: clearPaymentError } = await supabase
+        .from('briefs')
+        .update({ payment_reference: null, internal_payment_reference: null })
+        .eq('id', brief.id)
+        .eq('internal_payment_reference', brief.internal_payment_reference);
+      if (clearPaymentError) {
+        console.error('Gombo webhook could not clear failed brief payment:', clearPaymentError);
+        return new Response(JSON.stringify({ error: 'brief_payment_update_failed' }), {
+          status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+        });
+      }
+
+      return new Response(JSON.stringify({ success: false, briefId: brief.id, error: 'payment_failed' }), {
+        status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+      });
+    }
+
     const { data: campaigns } = await supabase
       .from('campaigns').select('id').eq('paymentReference', refToUse).limit(1);
 

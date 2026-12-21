@@ -18,9 +18,16 @@ Une organisation peut lancer une campagne de **deux façons** : avec un contenu 
 |---|---|
 | `001_marketplace_migration.sql` | Migration principale (additive, transactionnelle, à exécuter **une seule fois**) |
 | `002_optional_hardening.sql` | Durcissement optionnel, **à appliquer après adaptation de l'application** |
-| `rollback_001.sql` | Retour arrière (001 et 002) |
+| `003_organization_review.sql` | À exécuter après `001` : profil entreprise étendu et revue admin post-création |
+| `004_creator_profile_review.sql` | À exécuter après `001` : approbation/refus admin des demandes de rôle créateur |
+| `005_brief_wizard_and_payments.sql` | À exécuter après `001` : exigences créatives structurées et devis calculé par la base |
+| `006_account_type_signup.sql` | À exécuter après `001`, `003` et `004` : profil unique, inscriptions par type et changement contrôlé |
+| `007_creator_social_profiles.sql` | À exécuter après `006` : données du profil créateur, profils sociaux et revue manuelle |
+| `008_creator_single_phone.sql` | À exécuter après `007` : utilise le numéro Mobile Money du compte comme unique numéro créateur |
+| `009_organization_members_and_invitations.sql` | À exécuter après `006` : invitations, gestion des rôles et transfert unique de propriété |
+| `010_fix_organization_member_directory.sql` | Correctif de type de retour de la liste des membres, à exécuter après `009` |
+| `rollback_001.sql` | Retour arrière de la migration principale |
 | `README_MIGRATION.md` | Ce document |
-
 ## 3. Avant d'exécuter
 
 1. **Sauvegarde** de la base, ou mieux : exécution d'abord sur une branche / copie Supabase.
@@ -29,13 +36,22 @@ Une organisation peut lancer une campagne de **deux façons** : avec un contenu 
    - `creator_stage1_pct` = **70** : part versée au créateur à la validation du contenu (30 % après publication).
 3. **Vérifier la RLS existante** de `users`, `proofs`, `campaigns`, `withdrawals` : la migration ne la modifie pas (voir section 10).
 4. Exécuter `001`, puis les vérifications de la section 13.
+5. Exécuter `003_organization_review.sql` après `001` sur une copie de la base, puis vérifier le parcours et les politiques avant déploiement. Ne pas rejouer `001` si elle a déjà été appliquée.
+6. Exécuter `004_creator_profile_review.sql` après `001` sur une copie de la base, puis tester l’approbation, le refus motivé et les protections admin avant déploiement. Cette migration est indépendante de `003`.
+7. Exécuter `005_brief_wizard_and_payments.sql` après `001` (et après `003` pour que les organisations soient opérationnelles), puis tester la création, le paiement Gombo, le webhook et l'ouverture après financement.
+8. Exécuter `006_account_type_signup.sql` après `001`, `003` et `004`. Tester les trois inscriptions, le choix de profil des comptes ambigus et l'impossibilité d'utiliser plusieurs espaces simultanément.
+9. Exécuter `007_creator_social_profiles.sql` après `006`. Tester une inscription créateur complète, la lecture de ses propres données, l'accès admin aux profils et l'approbation/refus manuel des profils sociaux.
+10. Exécuter `008_creator_single_phone.sql` après `007`, avant de déployer le formulaire mis à jour. Le champ `users.momoNumber` devient l'unique numéro du créateur ; le numéro redondant de `creator_profiles` est supprimé.
+11. Exécuter `009_organization_members_and_invitations.sql` après `006` et avant de déployer la gestion d'équipe. Déployer `organization-invitations` et redéployer `send-email` avec le modèle d'invitation. Tester une invitation à un compte existant et nouveau, l'expiration, l'acceptation avec le bon e-mail et le transfert atomique du propriétaire.
+12. Si `009` a déjà été appliquée, exécuter `010_fix_organization_member_directory.sql` pour corriger le type de retour SQL de l'annuaire des membres. Déployer les fonctions Edge avec `supabase functions deploy organization-invitations` et `supabase functions deploy send-email`; vérifier que `RESEND_API_KEY_SECRET` est configurée pour `send-email`.
 
 ## 4. Nouvelles tables
 
 | Table | Contenu |
 |---|---|
 | `organizations`, `organization_members` | Entreprises et leurs membres (`owner` / `manager` / `viewer`) |
-| `user_roles` | Rôles cumulables `creator` et `diffuser` (statut `pending` / `active` / `suspended`) |
+| `users.account_type` | Espace principal exclusif (`diffuser`, `creator`, `organization`). Les anciens comptes ambigus choisissent leur espace au premier accès. |
+| `user_roles` | Statut d'activation du profil `creator` ou `diffuser` (`pending` / `active` / `suspended`), cohérent avec `users.account_type` |
 | `briefs` | Brief : tarif par créateur, nombre de créateurs, consignes, durée minimale en ligne, révisions incluses, licence |
 | `brief_assignments` | Affectation d'un créateur à un brief, avec le tarif figé et les deux versements |
 | `ugc_submissions` | Livraisons du créateur, par version |
@@ -49,11 +65,21 @@ La vue `v_ledger_user_balance_check` compare `users.balance` au grand livre.
 
 ## 5. Colonnes ajoutées aux tables existantes
 
-Aucune colonne n'est supprimée ou modifiée.
+La migration 001 est additive. La migration 008 supprime volontairement la colonne redondante `creator_profiles.phone` après avoir retenu `users."momoNumber"` comme numéro unique.
 
 **`campaigns`** : `organization_id`, `brief_id` (vide = visuel préconçu), `creative_asset_id`, `caption` (légende), `short_code` (lien court `/c/<code>`), `moderation_status`, `moderation_reason`, `locked_at`.
 
 **`proofs`** : `earned_amount`, `earned_at`, `ledger_group_id` (gain de la preuve et lien avec le grand livre).
+
+**`organizations` après 003** : `sector`, `city`, `verification_status`, `review_reason`, `reviewed_by`, `reviewed_at`. Une organisation est opérationnelle dès sa création (`status = active`) tandis que sa revue admin commence à `pending`. Un rejet la marque `rejected` et la suspend ; cela bloque les nouveaux briefs et financements.
+
+**`user_roles` après 004** : `creator_review_reason`, `creator_reviewed_by`, `creator_reviewed_at`. Une demande créateur commence en `pending` ; un ADMIN peut l'activer ou la refuser avec un motif. Le refus passe le rôle à `suspended`.
+
+**Profil créateur après 007 et 008** : `creator_profiles` conserve le pays, les vues moyennes déclarées et la confirmation de majorité. Le téléphone n'est stocké qu'une fois dans `users."momoNumber"` et sert aussi au Mobile Money. `creator_social_profiles` conserve les profils sociaux et leur statut de revue manuelle.
+
+**Équipe organisation après 009** : invitations privées à usage unique, valables 7 jours. Seul le propriétaire peut inviter ou gérer les rôles. Le rôle Propriétaire n'est attribué qu'à l'acceptation d'une invitation; le propriétaire précédent devient alors Gestionnaire dans la même transaction. L'acceptation exige l'adresse e-mail invitée, le consentement au changement d'espace et l'absence de missions créateur actives.
+
+**`briefs` après 005** : `content_requirements` (format, durée vidéo, ton, éléments à montrer et interdits) et `internal_payment_reference` (référence de rapprochement Gombo). `quote_brief_total` calcule le devis avec le taux de commission enregistré côté base. Les Edge Functions `gombo-create-brief-deposit` et `validate-brief-payment`, ainsi que `gombo-webhook`, vérifient la transaction puis appellent `fund_brief` côté serveur ; le brief ne passe à `open` qu'après confirmation.
 
 **Contraintes ajoutées sur l'existant** :
 - `users.balance >= 0` et `campaigns."remainingBudget" >= 0` (en `NOT VALID` : contrôlent les nouvelles écritures sans bloquer les données actuelles).
@@ -181,4 +207,4 @@ WHERE "campaignId" IS NOT NULL AND status <> 'rejected' GROUP BY 1, 2 HAVING cou
 
 ## 15. Retour arrière
 
-`rollback_001.sql` supprime les nouvelles tables, fonctions, colonnes et triggers (y compris ceux de 002), sans toucher aux données d'origine. À n'utiliser que si les nouvelles tables ne contiennent encore rien à conserver. Il ne restaure pas `users."dailyCount"` ni le type de `proof_prevalidation_tokens.campaign_id` (bloc D de 002) : restaurer la sauvegarde si besoin.
+`rollback_001.sql` concerne le schéma principal et le durcissement 002 ; il ne constitue pas un retour arrière sélectif des migrations 003, 004 et 005. Ne l'exécuter qu'après sauvegarde et si aucune donnée de la place de marché ne doit être conservée. Le retrait des champs ajoutés par 005 ne doit pas être tenté tant que des paiements ou des briefs en cours les utilisent. Le script ne restaure pas `users."dailyCount"` ni le type de `proof_prevalidation_tokens.campaign_id` (bloc D de 002) : restaurer la sauvegarde si besoin.

@@ -1,9 +1,9 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Analytics } from "@vercel/analytics/next"
 import { SpeedInsights } from "@vercel/speed-insights/next"
-import { UserRole, Notification, Proof, Campaign } from './types';
+import { AccountType, UserRole, Notification, Proof, Campaign } from './types';
 import { supabase } from './supabase';
 import Layout from './components/Layout';
 import Header from './components/Header';
@@ -11,32 +11,43 @@ import { InstallPrompt } from './components/InstallPrompt';
 import PushNotificationBanner from './components/PushNotificationBanner';
 import ToastContainer from './components/ToastContainer';
 import { ToastMessage } from './components/Toast';
-import AmbassadorDashboard from './views/AmbassadorDashboard';
-import CampaignMarketplace from './views/CampaignMarketplace';
-import CampaignShareOption from './views/CampaignShareOption';
-import TaskHistory from './views/TaskHistory';
-import ReferralNetwork from './views/ReferralNetwork';
-import StrategyNotes from './views/StrategyNotes';
-import AdminPanel from './views/AdminPanel';
-import AdminCreateCampaign from './views/AdminCreateCampaign';
-import LandingPage from './views/LandingPage';
-import CreateCampaign from './views/CreateCampaign';
-import PaymentPage from './views/PaymentPage';
-import SuccessCampaign from './views/SuccessCampaign';
-import LoginView from './views/LoginView';
-import AdminLoginView from './views/AdminLoginView';
-import RegistrationForm from './views/RegistrationForm';
-import WalletView from './views/WalletView';
-import VerificationPending from './views/VerificationPending';
-import ProfilePage from './views/ProfilePage';
-import ResetPasswordView from './views/ResetPasswordView';
-import AboutView from './views/AboutView';
-import LegalView from './views/LegalView';
-import TermsView from './views/TermsView';
-import ContactView from './views/ContactView';
-import PrivacyView from './views/PrivacyView';
-import NotFoundView from './views/NotFoundView';
-import MyCampaigns from './views/MyCampaigns';
+import AmbassadorDashboard from './views/diffuser/AmbassadorDashboard';
+import CampaignMarketplace from './views/diffuser/CampaignMarketplace';
+import CampaignShareOption from './views/diffuser/CampaignShareOption';
+import TaskHistory from './views/diffuser/TaskHistory';
+import ReferralNetwork from './views/diffuser/ReferralNetwork';
+import StrategyNotes from './views/diffuser/StrategyNotes';
+import AdminPanel from './views/admin/AdminPanel';
+import AdminCreateCampaign from './views/admin/AdminCreateCampaign';
+import LandingPage from './views/public/LandingPage';
+import CreateCampaign from './views/campaigns/CreateCampaign';
+import PaymentPage from './views/campaigns/PaymentPage';
+import SuccessCampaign from './views/campaigns/SuccessCampaign';
+import LoginView from './views/auth/LoginView';
+import AdminLoginView from './views/auth/AdminLoginView';
+import RegistrationForm from './views/auth/RegistrationForm';
+import WalletView from './views/account/WalletView';
+import VerificationPending from './views/auth/VerificationPending';
+import ProfilePage from './views/account/ProfilePage';
+import ResetPasswordView from './views/auth/ResetPasswordView';
+import AccountTypeSelection from './views/auth/AccountTypeSelection';
+import LegacyAccountTypeSelection from './views/auth/LegacyAccountTypeSelection';
+import AboutView from './views/public/AboutView';
+import LegalView from './views/public/LegalView';
+import TermsView from './views/public/TermsView';
+import ContactView from './views/public/ContactView';
+import PrivacyView from './views/public/PrivacyView';
+import NotFoundView from './views/public/NotFoundView';
+import MyCampaigns from './views/campaigns/MyCampaigns';
+import OrganizationDashboard from './views/organization/OrganizationDashboard';
+import OrganizationBriefs from './views/organization/OrganizationBriefs';
+import OrganizationBriefDetail from './views/organization/OrganizationBriefDetail';
+import OrganizationAssets from './views/organization/OrganizationAssets';
+import OrganizationInvitationAccept from './views/organization/OrganizationInvitationAccept';
+import CreatorDashboard from './views/creator/CreatorDashboard';
+import CreatorBriefs from './views/creator/CreatorBriefs';
+import CreatorAssignments from './views/creator/CreatorAssignments';
+import CreatorAssignmentDetail from './views/creator/CreatorAssignmentDetail';
 import ScrollToTop from './components/ScrollToTop';
 import "./styles/index.css";
 import { useAuthRedirect } from './hooks/useAuthRedirect';
@@ -49,7 +60,7 @@ import { validateCampaignPayment } from './services/gomboPlus';
 import { sendAdminCampaignCreatedPush } from './services/onesignalService';
 import { Clock, Loader2 } from 'lucide-react';
 
-type AppView = 'landing' | 'app' | 'about' | 'legal' | 'terms' | 'contact' | 'privacy' | 'advertise' | 'advertise-success' | 'login' | 'admin-login' | 'register' | 'verification-pending' | 'reset-password' | 'not-found';
+type AppView = 'landing' | 'app' | 'about' | 'legal' | 'terms' | 'contact' | 'privacy' | 'advertise' | 'advertise-success' | 'login' | 'admin-login' | 'register-choice' | 'register' | 'verification-pending' | 'reset-password' | 'organization-invitation' | 'not-found';
 
 // Helper to parse current path and return view + tab
 const parsePathname = (pathname: string): { view: AppView; tab: string } => {
@@ -69,12 +80,22 @@ const parsePathname = (pathname: string): { view: AppView; tab: string } => {
   if (firstPart === 'profile' && parts.length === 1) {
     return { view: 'app', tab: 'profile' };
   }
+  if (firstPart === 'organization-invitation' && parts.length === 1) {
+    return { view: 'organization-invitation', tab: 'dashboard' };
+  }
 
   if (firstPart === 'admin' && parts[1] === 'login' && parts.length === 2) {
     return { view: 'admin-login', tab: 'dashboard' };
   }
+  if (firstPart === 'register' && parts.length === 1) {
+    return { view: 'register-choice', tab: 'dashboard' };
+  }
+  if (firstPart === 'register' && parts.length === 2
+      && ['diffuser', 'creator', 'organization'].includes(parts[1])) {
+    return { view: 'register', tab: 'dashboard' };
+  }
 
-  const publicViews: AppView[] = ['about', 'legal', 'terms', 'contact', 'privacy', 'advertise', 'advertise-success', 'login', 'admin-login', 'register', 'verification-pending', 'reset-password'];
+  const publicViews: AppView[] = ['about', 'legal', 'terms', 'contact', 'privacy', 'advertise', 'advertise-success', 'login', 'admin-login', 'verification-pending', 'reset-password'];
   if (parts.length === 1 && publicViews.includes(firstPart as AppView)) {
     return { view: firstPart as AppView, tab: 'dashboard' };
   }
@@ -97,6 +118,16 @@ const App: React.FC = () => {
   const [showPayment, setShowPayment] = useState(false);
   const [successData, setSuccessData] = useState({ campaignId: '', amount: 0 });
   const [redirectAfterLogin, setRedirectAfterLogin] = useState<typeof view | null>(null);
+  const accountProvisioningRef = useRef<string | null>(null);
+  const accountProvisioningInFlightRef = useRef<string | null>(null);
+  const [accountSetupError, setAccountSetupError] = useState('');
+  const [pendingOrgInvitationToken, setPendingOrgInvitationToken] = useState(() => {
+    try {
+      return localStorage.getItem('sikaads_pending_org_invitation') || '';
+    } catch {
+      return '';
+    }
+  });
 
   const { user, userData, loading, isAdmin, isStaff } = useUserData();
 
@@ -109,6 +140,13 @@ const App: React.FC = () => {
     // une sortie (profil, landing, login) ou une reconnexion.
     if (newView === 'app' && localStorage.getItem('sikaads_last_tab') !== newTab) {
       localStorage.setItem('sikaads_last_tab', newTab);
+    }
+    if (newView === 'organization-invitation') {
+      const token = new URLSearchParams(location.search).get('token');
+      if (token) {
+        setPendingOrgInvitationToken(token);
+        localStorage.setItem('sikaads_pending_org_invitation', token);
+      }
     }
     // Toute navigation de page amène l'utilisateur en haut de la page
     // (les scrolls vers sections locales sont déclenchés après, via setTimeout).
@@ -135,6 +173,65 @@ const App: React.FC = () => {
     });
     return () => subscription.unsubscribe();
   }, [navigate]);
+
+  useEffect(() => {
+    if (!user || !userData || isStaff) return;
+
+    let pendingType: AccountType | null = null;
+    try {
+      const saved = localStorage.getItem('sikaads_pending_signup_type');
+      if (saved === 'diffuser' || saved === 'creator' || saved === 'organization') {
+        pendingType = saved;
+      }
+    } catch (storageError) {
+      console.error('Unable to read the pending account type:', storageError);
+    }
+
+    const metadataType = user.user_metadata?.account_type;
+    const accountType = userData.account_type
+      || (metadataType === 'diffuser' || metadataType === 'creator' || metadataType === 'organization' ? metadataType : null)
+      || pendingType;
+    if (!accountType) return;
+
+    if (userData.account_type && pendingType && pendingType !== userData.account_type) {
+      localStorage.removeItem('sikaads_pending_signup_type');
+      pendingType = null;
+    }
+
+    const operationKey = `${user.id}:${accountType}`;
+    if (
+      accountProvisioningRef.current === operationKey
+      || accountProvisioningInFlightRef.current === operationKey
+    ) return;
+
+    accountProvisioningInFlightRef.current = operationKey;
+    const provision = async () => {
+      try {
+        if (!userData.account_type && pendingType && metadataType !== pendingType) {
+          const { error: metadataError } = await supabase.auth.updateUser({
+            data: { account_type: pendingType },
+          });
+          if (metadataError) throw metadataError;
+        }
+
+        const { error: provisioningError } = await supabase.rpc('complete_account_registration');
+        if (provisioningError) throw provisioningError;
+
+        accountProvisioningRef.current = operationKey;
+        setAccountSetupError('');
+        if (pendingType) localStorage.removeItem('sikaads_pending_signup_type');
+      } catch (provisioningError: any) {
+        console.error('Unable to provision the selected account type:', provisioningError);
+        setAccountSetupError(provisioningError?.message || 'Impossible de préparer votre espace.');
+      } finally {
+        if (accountProvisioningInFlightRef.current === operationKey) {
+          accountProvisioningInFlightRef.current = null;
+        }
+      }
+    };
+
+    provision();
+  }, [user?.id, userData?.id, userData?.account_type, user?.user_metadata?.account_type, isStaff]);
 
     useEffect(() => {
       // Special handling: tracking redirect URLs like /ref/:ref/:campaignId or /ref?ref=:ref&campaignId=:campaignId
@@ -215,7 +312,7 @@ const App: React.FC = () => {
       }
 
       if (user) { // Autoriser même si email_confirmed_at est false pour les tests
-        if (['login', 'register', 'verification-pending'].includes(view)) {
+        if (['login', 'register', 'register-choice', 'verification-pending'].includes(view)) {
           if (redirectAfterLogin) {
             setView(redirectAfterLogin);
             setRedirectAfterLogin(null);
@@ -256,6 +353,34 @@ const App: React.FC = () => {
         if (isStaff && currentTab === 'dashboard' && !currentTab.startsWith('admin')) {
           setTab('admin-dashboard');
         }
+
+        if (!isStaff && userData.account_type) {
+          const homeTab = userData.account_type === 'creator'
+            ? 'creator'
+            : userData.account_type === 'organization'
+              ? 'organization'
+              : 'dashboard';
+          const allowedTabs: Record<AccountType, string[]> = {
+            diffuser: ['dashboard', 'marketplace', 'tasks', 'notes', 'wallet', 'profile'],
+            creator: ['creator', 'creator/briefs', 'creator/assignments', 'profile'],
+            organization: ['organization', 'organization/briefs', 'organization/assets', 'create-campaign', 'my-campaigns', 'profile'],
+          };
+          const allowed = allowedTabs[userData.account_type];
+          const exactAllowed = allowed.includes(currentTab);
+          const detailAllowed = userData.account_type === 'organization'
+            ? currentTab.startsWith('organization/briefs/')
+            : userData.account_type === 'creator'
+              ? currentTab.startsWith('creator/assignments/')
+              : currentTab.startsWith('campaign-share/');
+          if (currentTab === 'dashboard' || (!exactAllowed && !detailAllowed)) {
+            setTab(homeTab);
+          }
+        }
+      }
+
+      if (user && userData && view === 'advertise' && !isStaff
+          && userData.account_type !== 'organization') {
+        setTab(userData.account_type === 'creator' ? 'creator' : 'dashboard');
       }
 
       // PROTECTION: Si user est connecte mais n'est pas staff et essaie d'acceder a /admin/login
@@ -334,8 +459,33 @@ const App: React.FC = () => {
         );
       }
 
+      if (currentTab.startsWith('organization/briefs/')) {
+        const briefId = currentTab.split('/')[2] || '';
+        return (
+          <OrganizationBriefDetail
+            briefId={briefId}
+            onNavigate={setTab}
+            addNotification={addNotification}
+          />
+        );
+      }
+
+      if (currentTab.startsWith('creator/assignments/')) {
+        const assignmentId = currentTab.split('/')[2] || '';
+        return (
+          <CreatorAssignmentDetail
+            assignmentId={assignmentId}
+            onNavigate={setTab}
+            addNotification={addNotification}
+          />
+        );
+      }
+
       switch (currentTab) {
-        case 'dashboard': return <AmbassadorDashboard userData={userData} onNavigateToWallet={() => setTab('wallet')} />;
+        case 'dashboard':
+          if (userData?.account_type === 'creator') return <CreatorDashboard onNavigate={setTab} addNotification={addNotification} />;
+          if (userData?.account_type === 'organization') return <OrganizationDashboard onNavigate={setTab} addNotification={addNotification} />;
+          return <AmbassadorDashboard userData={userData} onNavigateToWallet={() => setTab('wallet')} />;
         case 'marketplace': return <CampaignMarketplace onShareCampaign={(campaignId) => setTab(`campaign-share/${campaignId}`)} />;
         case 'tasks': return <TaskHistory proofs={proofs} setProofs={setProofs} addNotification={addNotification} />;
         // case 'referrals': return <ReferralNetwork />;
@@ -343,8 +493,17 @@ const App: React.FC = () => {
         case 'wallet': return <WalletView onWithdrawalRequested={(a, p) => console.log('Withdrawal requested', a, p)} />;
         case 'create-campaign': return <CreateCampaign onSuccess={handleCampaignFormSuccess} onCancel={() => setTab('dashboard')} />;
         case 'my-campaigns': return <MyCampaigns onRetryPayment={(id, amount, title) => { setPendingCampaignId(id); setPendingAmount(amount); setPendingCampaignTitle(title || ''); setShowPayment(true); }} onNavigateToCreate={() => setTab('create-campaign')} />;
+        case 'organization': return <OrganizationDashboard onNavigate={setTab} addNotification={addNotification} />;
+        case 'organization/briefs': return <OrganizationBriefs onNavigate={setTab} addNotification={addNotification} />;
+        case 'organization/assets': return <OrganizationAssets onNavigate={setTab} addNotification={addNotification} />;
+        case 'creator': return <CreatorDashboard onNavigate={setTab} addNotification={addNotification} />;
+        case 'creator/briefs': return <CreatorBriefs onNavigate={setTab} />;
+        case 'creator/assignments': return <CreatorAssignments onNavigate={setTab} addNotification={addNotification} />;
         case 'profile': return <ProfilePage />;
-        default: return <AmbassadorDashboard userData={userData} onNavigateToWallet={() => setTab('wallet')} />;
+        default:
+          if (userData?.account_type === 'creator') return <CreatorDashboard onNavigate={setTab} addNotification={addNotification} />;
+          if (userData?.account_type === 'organization') return <OrganizationDashboard onNavigate={setTab} addNotification={addNotification} />;
+          return <AmbassadorDashboard userData={userData} onNavigateToWallet={() => setTab('wallet')} />;
       }
     };
 
@@ -385,16 +544,83 @@ const App: React.FC = () => {
     // À la place, on affiche un overlay par-dessus le contenu existant.
     const showLoadingOverlay = loading && view !== 'landing' && view !== 'reset-password' && view !== 'not-found';
 
+    if (view === 'register-choice') {
+      return (
+        <AccountTypeSelection
+          onSelect={(type) => navigate(`/register/${type}${location.search}`)}
+          onLogin={() => setView('login')}
+          onBack={() => setView('landing')}
+        />
+      );
+    }
+
     if (view === 'login') return <LoginView onSuccess={() => setView(redirectAfterLogin || 'app')} onGoBack={() => setView('landing')} onGoToRegister={() => setView('register')} />
     if (view === 'admin-login') return <AdminLoginView onSuccess={() => { setView('app'); setTab('admin-dashboard'); }} onGoBack={() => setView('landing')} />
-    if (view === 'register') return <RegistrationForm onComplete={(dest) => {
+    if (view === 'register') return <RegistrationForm
+      accountType={location.pathname.split('/')[2] as AccountType}
+      onComplete={(dest) => {
       if (dest === 'verification') { setView('verification-pending'); return; }
       // Nouveau compte : atterrir sur le dashboard, pas sur le dernier onglet d'une session précédente
       localStorage.setItem('sikaads_last_tab', 'dashboard');
       setView(redirectAfterLogin || 'app');
-    }} onCancel={() => setView('landing')} onGoToLogin={() => setView('login')} />;
+    }}
+      onCancel={() => navigate('/register')}
+      onGoToLogin={() => setView('login')}
+    />;
     if (view === 'verification-pending') return <VerificationPending email={user?.email} ageVerification={userData?.status !== 'active'} onGoToLogin={handleGoToLogin} onResend={handleResendVerification} />;
     if (view === 'reset-password') return <ResetPasswordView onSuccess={() => setView('login')} onBackToLogin={() => setView('login')} />;
+    const invitationToken = pendingOrgInvitationToken
+      || (view === 'organization-invitation' ? new URLSearchParams(location.search).get('token') || '' : '');
+    if (invitationToken && (view === 'organization-invitation' || Boolean(user))) {
+      return (
+        <OrganizationInvitationAccept
+          token={invitationToken}
+          userEmail={user?.email}
+          accountType={userData?.account_type}
+          onLogin={() => {
+            setPendingOrgInvitationToken(invitationToken);
+            localStorage.setItem('sikaads_pending_org_invitation', invitationToken);
+            setView('login');
+          }}
+          onRegister={() => {
+            setPendingOrgInvitationToken(invitationToken);
+            localStorage.setItem('sikaads_pending_org_invitation', invitationToken);
+            navigate('/register/organization');
+          }}
+          onDismiss={() => {
+            localStorage.removeItem('sikaads_pending_org_invitation');
+            setPendingOrgInvitationToken('');
+            window.location.assign(user ? '/app/dashboard' : '/');
+          }}
+          onAccepted={(organizationId) => {
+            localStorage.removeItem('sikaads_pending_org_invitation');
+            localStorage.setItem('sikaads_active_org_id', organizationId);
+            localStorage.setItem('sikaads_last_tab', 'organization');
+            window.location.assign('/app/organization');
+          }}
+        />
+      );
+    }
+    if (user && userData && !isStaff && view === 'app' && userData.account_type == null) {
+      return <LegacyAccountTypeSelection onSelected={() => window.location.assign('/app/dashboard')} />;
+    }
+    if (accountSetupError && user && view === 'app') {
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+          <section className="max-w-xl rounded-3xl border border-red-200 bg-white p-8 shadow-sm">
+            <h1 className="text-xl font-bold text-slate-900">Impossible de préparer votre espace</h1>
+            <p role="alert" className="mt-3 text-sm text-red-700">{accountSetupError}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-6 rounded-xl bg-teal-700 px-5 py-3 font-semibold text-white"
+            >
+              Réessayer
+            </button>
+          </section>
+        </main>
+      );
+    }
     // Handler appelé après validation du formulaire campagne (avant paiement)
     const handleCampaignFormSuccess = async (campaignDraft: Omit<Campaign, 'id'>, amount: number) => {
       try {
@@ -402,6 +628,12 @@ const App: React.FC = () => {
         if (!user) {
           // console.error("❌ User not authenticated");
           alert("Erreur: Vous devez être connecté pour créer une campagne.");
+          return;
+        }
+
+        if (!isStaff && userData?.account_type !== 'organization') {
+          alert('La création de campagnes est réservée aux comptes Organisation.');
+          setTab(userData?.account_type === 'creator' ? 'creator' : 'dashboard');
           return;
         }
 
