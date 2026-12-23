@@ -174,6 +174,41 @@ serve(async (req: Request) => {
     if (payload.name && !data.name) {
       data.name = payload.name;
     }
+
+    if (type === "organization_invitation") {
+      if (!authData?.user) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const token = String(data.token || "");
+      if (!token) {
+        return new Response(JSON.stringify({ error: "invitation_token_required" }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const { data: invitation, error: invitationError } = await supabase.rpc(
+        "get_organization_invitation_email",
+        { p_token: token },
+      );
+      if (invitationError || !invitation) {
+        console.error("send-email: organization invitation authorization failed", invitationError);
+        return new Response(JSON.stringify({ error: "invitation_not_authorized" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      to = invitation.email;
+      data = {
+        ...data,
+        organizationName: invitation.organization_name,
+        memberRole: invitation.member_role,
+        inviteUrl: `${origin && ALLOWED_ORIGINS.includes(origin) ? origin : "https://www.sika-ads.com"}/organization-invitation?token=${encodeURIComponent(token)}`,
+      };
+    }
+
     console.log('send-email: sending', type);
 
     const toTrimmed = String(to || '').trim().toLowerCase();
@@ -191,6 +226,7 @@ serve(async (req: Request) => {
     // l'utilisateur n'a pas encore de jeton JWT de session active. 
     // On autorise ces types d'emails s'ils s'adressent à une adresse email valide.
     const isRegistrationEmail = type === "verification" || type === "welcome";
+    const isOrganizationInvitation = type === "organization_invitation";
 
     if (!authData?.user && !isRegistrationEmail) {
       return new Response(JSON.stringify({ error: "unauthorized" }), {
@@ -201,7 +237,7 @@ serve(async (req: Request) => {
 
     // Anti-relay : un utilisateur non staff ne peut envoyer un email qu'à sa propre adresse
     // (sauf pour les emails de bienvenue/vérification à l'inscription).
-    if (authData?.user && !isStaff && !isRegistrationEmail && toTrimmed !== callerEmail) {
+    if (authData?.user && !isStaff && !isRegistrationEmail && !isOrganizationInvitation && toTrimmed !== callerEmail) {
       return new Response(JSON.stringify({ error: "forbidden" }), {
         status: 403,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -215,7 +251,35 @@ serve(async (req: Request) => {
     //  TEMPLATES SELECTION
     // ─────────────────────────────────────────────
 
-    if (type === "verification" || type === "welcome") {
+    if (type === "organization_invitation") {
+      const roleLabels: Record<string, string> = {
+        owner: "Propriétaire",
+        manager: "Gestionnaire",
+        viewer: "Lecteur",
+      };
+      subject = `Invitation à rejoindre ${escapeHtml(data.organizationName || "une organisation")} sur SikaAds`;
+      htmlContent = baseLayout(`
+        <h2 style="margin:0 0 12px;font-size:24px;font-weight:bold;color:${BRAND.teal};text-align:center;">
+          Vous êtes invité(e) à rejoindre une organisation
+        </h2>
+        <p style="color:#555;font-size:15px;line-height:24px;text-align:center;">
+          Vous avez été invité(e) à rejoindre <strong>${escapeHtml(data.organizationName)}</strong>
+          avec le rôle <strong>${escapeHtml(roleLabels[String(data.memberRole)] || "Membre")}</strong>.
+        </p>
+        ${data.memberRole === "owner" ? `
+          <div style="padding:16px;background:#fffbeb;border-radius:12px;color:#92400e;font-size:13px;line-height:21px;">
+            En acceptant, vous deviendrez propriétaire de l’organisation et son propriétaire actuel deviendra Gestionnaire.
+          </div>
+        ` : ""}
+        <p style="color:#555;font-size:14px;line-height:22px;">
+          Connectez-vous ou créez un compte SikaAds avec cette adresse e-mail pour examiner et accepter l’invitation.
+          Le lien expire dans 7 jours.
+        </p>
+        <div style="text-align:center;">
+          ${button("Consulter l’invitation", String(data.inviteUrl || "https://www.sika-ads.com/"))}
+        </div>
+      `);
+    } else if (type === "verification" || type === "welcome") {
       subject = `Bienvenue sur SikaAds Togo, ${escapeHtml(data.name || "Ambassadeur")} ! 🎉`;
       htmlContent = baseLayout(`
         <h2 style="margin:0 0 8px;font-size:26px;font-weight:bold;color:${BRAND.teal};text-align:center;">

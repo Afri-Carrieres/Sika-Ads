@@ -1,32 +1,63 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
-import LandingPage from './views/LandingPage';
-import AboutView from './views/AboutView';
-import LegalView from './views/LegalView';
-import TermsView from './views/TermsView';
-import LoginView from './views/LoginView';
-import RegistrationForm from './views/RegistrationForm';
-import VerificationPending from './views/VerificationPending';
-import ResetPasswordView from './views/ResetPasswordView';
-import ProfilePage from './views/ProfilePage';
-import CreateCampaign from './views/CreateCampaign';
-import SuccessCampaign from './views/SuccessCampaign';
-import Layout from './components/Layout';
-import AmbassadorDashboard from './views/AmbassadorDashboard';
-import CampaignMarketplace from './views/CampaignMarketplace';
-import TaskHistory from './views/TaskHistory';
-import StrategyNotes from './views/StrategyNotes';
-import AdminPanel from './views/AdminPanel';
-import AdminCreateCampaign from './views/AdminCreateCampaign';
-import MyCampaigns from './views/MyCampaigns';
-import WalletView from './views/WalletView';
-import CampaignShareOption from './views/CampaignShareOption';
-import PaymentPage from './views/PaymentPage';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import LandingPage from '../views/public/LandingPage';
+import AboutView from '../views/public/AboutView';
+import LegalView from '../views/public/LegalView';
+import TermsView from '../views/public/TermsView';
+import LoginView from '../views/auth/LoginView';
+import RegistrationForm from '../views/auth/RegistrationForm';
+import VerificationPending from '../views/auth/VerificationPending';
+import ResetPasswordView from '../views/auth/ResetPasswordView';
+import ProfilePage from '../views/account/ProfilePage';
+import CreateCampaign from '../views/campaigns/CreateCampaign';
+import SuccessCampaign from '../views/campaigns/SuccessCampaign';
+import Layout from '../components/Layout';
+import AmbassadorDashboard from '../views/diffuser/AmbassadorDashboard';
+import CampaignMarketplace from '../views/diffuser/CampaignMarketplace';
+import TaskHistory from '../views/diffuser/TaskHistory';
+import StrategyNotes from '../views/diffuser/StrategyNotes';
+import AdminPanel from '../views/admin/AdminPanel';
+import AdminCreateCampaign from '../views/admin/AdminCreateCampaign';
+import MyCampaigns from '../views/campaigns/MyCampaigns';
+import WalletView from '../views/account/WalletView';
+import CampaignShareOption from '../views/diffuser/CampaignShareOption';
+import PaymentPage from '../views/campaigns/PaymentPage';
+import AccountTypeSelection from '../views/auth/AccountTypeSelection';
 
 export type AppRouteParams = {
   view?: string;
   tab?: string;
   campaignId?: string;
+};
+
+const RegistrationRoute: React.FC<{
+  onComplete: () => void;
+  onCancel: () => void;
+  onGoToLogin: () => void;
+}> = ({ onComplete, onCancel, onGoToLogin }) => {
+  const navigate = useNavigate();
+  const { accountType: routeType } = useParams<{ accountType: string }>();
+  const accountType = (['diffuser', 'creator', 'organization'] as const)
+    .find((type) => type === routeType);
+
+  if (!accountType) {
+    return (
+      <AccountTypeSelection
+        onSelect={(type) => navigate(`/register/${type}`)}
+        onLogin={onGoToLogin}
+        onBack={onCancel}
+      />
+    );
+  }
+
+  return (
+    <RegistrationForm
+      accountType={accountType}
+      onComplete={onComplete}
+      onCancel={onCancel}
+      onGoToLogin={onGoToLogin}
+    />
+  );
 };
 
 // Helper to create route definitions
@@ -121,9 +152,9 @@ export const createRoutes = (
       ),
     },
     {
-      path: '/register',
+      path: '/register/:accountType?',
       element: (
-        <RegistrationForm
+        <RegistrationRoute
           onComplete={() => {
             window.history.pushState(null, '', '/verification-pending');
           }}

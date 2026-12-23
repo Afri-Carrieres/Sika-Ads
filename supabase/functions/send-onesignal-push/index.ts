@@ -34,7 +34,10 @@ serve(async (req: Request) => {
       global: { headers: { Authorization: authHeader || "" } },
     });
 
-    // 1. Vérification de la session de l'expéditeur
+    const body = await req.json();
+    const { title, message, url, segment, targetUserIds } = body;
+
+    // 1. Vérification de la session et des autorisations de l'expéditeur
     const { data: authData } = await supabase.auth.getUser();
     let isStaff = false;
 
@@ -45,12 +48,20 @@ serve(async (req: Request) => {
         .eq("id", authData.user.id)
         .single();
       isStaff = callerProfile?.role === "ADMIN" || callerProfile?.role === "MODERATOR";
-      if (!isStaff) {
-        return new Response(
-          JSON.stringify({ error: "Accès refusé : réservé aux administrateurs/modérateurs." }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
+    }
+
+    // Les utilisateurs normaux authentifiés peuvent uniquement notifier les administrateurs
+    // (ex: soumission de preuve ou création de campagne destinée au segment 'Administrator')
+    const isAllowedNonStaffNotification =
+      Boolean(authData?.user?.id) &&
+      segment === "Administrator" &&
+      (!targetUserIds || targetUserIds.length === 0);
+
+    if (!isStaff && !isAllowedNonStaffNotification) {
+      return new Response(
+        JSON.stringify({ error: "Accès refusé : réservé aux administrateurs/modérateurs." }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
 
     // 2. Vérification de la clé OneSignal
@@ -69,9 +80,6 @@ serve(async (req: Request) => {
         }
       );
     }
-
-    const body = await req.json();
-    const { title, message, url, segment, targetUserIds } = body;
 
     if (!title || !message) {
       return new Response(

@@ -1,4 +1,4 @@
-import { LayoutDashboard, Megaphone, CheckCircle2, Wallet, CreditCard, Crown, Users, ShieldCheck, Check, User, Bell, Tag } from 'lucide-react';
+import { LayoutDashboard, Megaphone, CheckCircle2, Wallet, CreditCard, Crown, Users, ShieldCheck, Check, User, Bell, Tag, Building2, Sparkles } from 'lucide-react';
 
 export interface NavItem {
   id: string;
@@ -54,6 +54,17 @@ export const getAdminNavigation = (userRole: 'ADMIN' | 'MODERATOR' | null): NavG
     ],
   };
 
+  const marketplace: NavGroup = {
+    id: 'marketplace',
+    label: 'PLACE DE MARCHÉ',
+    collapsible: true,
+    defaultOpen: true,
+    items: [
+      { id: 'admin-organizations', label: 'Organisations', icon: Building2, route: '/app/admin-organizations', permission: 'ADMIN' },
+      { id: 'admin-creators', label: 'Créateurs', icon: Sparkles, route: '/app/admin-creators', permission: 'ADMIN' },
+    ],
+  };
+
   const outils: NavGroup = {
     id: 'outils',
     label: 'OUTILS',
@@ -78,7 +89,7 @@ export const getAdminNavigation = (userRole: 'ADMIN' | 'MODERATOR' | null): NavG
   const groups: NavGroup[] = [principal];
 
   if (userRole === 'ADMIN') {
-    groups.push(gestion, utilisateurs, outils, compte);
+    groups.push(gestion, utilisateurs, marketplace, outils, compte);
   } else {
     groups.push(compte);
   }

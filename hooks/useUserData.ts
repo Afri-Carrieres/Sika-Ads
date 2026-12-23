@@ -78,6 +78,9 @@ export const useUserData = (): UserDataHook => {
               email: user.email,
               momoNumber: meta.momoNumber || '',
               role: 'AMBASSADOR',
+              account_type: ['diffuser', 'creator', 'organization'].includes(meta.account_type)
+                ? meta.account_type
+                : null,
               status: 'active',
               balance: 0,
               totalEarned: 0,
